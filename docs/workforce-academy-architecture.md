@@ -6,7 +6,7 @@
 | **Client contacts** | Owner / CEO; Gloria B. O'Neal, RN — Director of Nursing (DON) |
 | **Product** | *Open Arms Workforce Academy* — private, invitation-only employee training portal |
 | **Address** | `academy.openarmsandheart.org` (not linked from the public website) |
-| **Document version** | 1.1 — 8 December 2026 (hosting moved from Vercel to Hostinger Business) |
+| **Document version** | 1.2 — 8 December 2026 (Hostinger hosting; Supabase's built-in backups only; no extra monitoring services) |
 | **Prepared by** | Muhammad Taha (developer) |
 
 > **Diagrams** use **Mermaid**. They render on GitHub, in VS Code (with the *Markdown Preview Mermaid Support* extension), in Obsidian and on <https://mermaid.live>. A plain-text block diagram is also included in Section 3 for viewers without Mermaid.
@@ -56,7 +56,7 @@ Open Arms & Heart Services Inc. needs a **private training platform** for its ho
 - **Certificates cannot be issued until every requirement is met:** attendance, instructional time, the exam score and RN verification. A designated RN then applies an authenticated electronic signature, which produces a tamper-evident PDF with a unique certificate ID and a verification QR code.
 - **The client owns everything:** code, content, database, domain and hosting accounts are all in the client's name.
 
-**Estimated recurring cost: about US $31 per month** (up to about $45 after Hostinger's introductory price renews) for Hostinger Business, Supabase Pro, free email tier, backups and existing Zoom. By comparison, a commercial home-care training subscription such as CareAcademy lists from about **$239–$419 per month** before per-seat add-ons ([CareAcademy pricing](https://careacademy.com/pricing/)).
+**Estimated recurring cost: about US $31 per month** (up to about $45 after Hostinger's introductory price renews) for Hostinger Business, Supabase Pro (from go-live; the free plan is enough during development), the free email tier and existing Zoom. By comparison, a commercial home-care training subscription such as CareAcademy lists from about **$239–$419 per month** before per-seat add-ons ([CareAcademy pricing](https://careacademy.com/pricing/)).
 
 **Estimated delivery:** about **16–18 weeks**, with a pilot of two courses around week 10.
 
@@ -73,7 +73,7 @@ Every requirement in the client's request, how it will be met, and when it is de
 | P1 | Use existing Next.js + Vercel | New Next.js 16 (App Router, TypeScript) app. **Hosting changes from Vercel to Hostinger Business Web Hosting** to cut the monthly cost (Section 18); the app is standard Next.js, so it can move back to Vercel at any time without code changes | 1 |
 | P2 | Private portal at `academy.openarmsandheart.org` | Subdomain added in Hostinger hPanel and pointed at the academy web app, with a free SSL certificate; every route requires sign-in (middleware) | 1 |
 | P3 | Not listed on public website | No links, not in sitemap, `robots.txt: Disallow: /`, `X-Robots-Tag: noindex, nofollow` on every response | 1 |
-| P4 | Connect the new *Open Arms Workforce Academy* Supabase project | Supabase Auth, Postgres (with Row-Level Security), Storage, Edge Functions and `pg_cron` all used from the client's project | 1 |
+| P4 | Connect the new *Open Arms Workforce Academy* Supabase project | The client's **existing** project is used directly: Supabase Auth, Postgres (with Row-Level Security), Storage, Edge Functions and `pg_cron`. Free plan during development; upgraded to **Pro** at go-live for automatic daily backups and no idle pausing | 1 |
 | P5 | Integrate existing Zoom Workplace account | Zoom **Server-to-Server OAuth app** in the client's Zoom account; meetings are created via API, attendance arrives via webhooks and the participant report | 4 |
 | P6 | Secure, invitation-only accounts | Public sign-up disabled; admins invite by email; time-limited invite link; MFA for RN/DON/admin | 1 |
 
@@ -130,7 +130,7 @@ Every requirement in the client's request, how it will be met, and when it is de
 | S2 | Security permissions and confidential employee records | Row-Level Security on every table; private storage buckets; short-lived signed URLs | 1 |
 | S3 | Protected exam answer keys | Answer keys in a non-public database schema; grading in a `SECURITY DEFINER` function | 3 |
 | S4 | Audit trails | Append-only `audit_log` written by database triggers | 1 |
-| S5 | Database backups | Supabase daily backups, plus nightly encrypted off-site copies of the database **and the storage files** (Section 16.4) | 1 |
+| S5 | Database backups | Supabase Pro automatic daily database backups, kept 7 days (Section 16.4) | 1 |
 
 ---
 
@@ -154,7 +154,7 @@ flowchart LR
 
     subgraph SUPA["Supabase project: Open Arms Workforce Academy"]
         AUTH["Auth<br/>invite-only, MFA"]
-        DB[("Postgres<br/>Row-Level Security<br/>audit triggers<br/>private schema for answer keys")]
+        DB[("Postgres<br/>Row-Level Security<br/>audit triggers<br/>private schema for answer keys<br/>daily backups (Pro)")]
         STO[("Storage<br/>private buckets: audio, captions,<br/>video, certificates, uploads")]
         EDGE["Edge Functions<br/>email reminders, Zoom sync"]
         CRON["pg_cron<br/>scheduled jobs"]
@@ -163,12 +163,10 @@ flowchart LR
     subgraph GH["GitHub (client-owned organisation)"]
         REPO["Source code<br/>academy repository"]
         RENDER["GitHub Actions: Render worker<br/>Kokoro TTS + FFmpeg<br/>(narration and captions)"]
-        BKP["GitHub Actions: nightly backup<br/>pg_dump + storage sync"]
     end
 
     ZOOM["Zoom Workplace<br/>(client account)<br/>Server-to-Server OAuth app"]
     MAIL["Email (SMTP)<br/>Resend free tier<br/>or client's Google / Microsoft mail"]
-    OFF[("Off-site backup<br/>Backblaze B2 or Google Drive<br/>encrypted, client-owned")]
     DOEA["Florida DOEA<br/>dementia training websites"]
 
     EMP --> APP
@@ -185,9 +183,6 @@ flowchart LR
     REPO --> APP
     DB -- "approved script version<br/>triggers render job" --> RENDER
     RENDER -- "uploads audio + VTT" --> STO
-    BKP --> OFF
-    DB -.-> BKP
-    STO -.-> BKP
     APP -. "external link only" .-> DOEA
     APP -- "CSV / PDF exports" --> SURV
 ```
@@ -211,17 +206,16 @@ flowchart LR
    └───────┬───────────────▲──────────┘
            │ render job    │ audio + captions
            ▼               │
-   ┌──────────────────────────────────┐     ┌──────────────────────────┐
-   │ GITHUB ACTIONS (client org)      │     │ OFF-SITE BACKUP          │
-   │  Render worker: Kokoro + FFmpeg  │     │ (B2 / Google Drive,      │
-   │  Nightly backup: pg_dump + files ├────▶│  encrypted, client-owned)│
-   └──────────────────────────────────┘     └──────────────────────────┘
+   ┌──────────────────────────────────┐
+   │ GITHUB ACTIONS (client org)      │
+   │  Render worker: Kokoro + FFmpeg  │
+   └──────────────────────────────────┘
 ```
 
 ### 3.3 Why this shape
 
 - **Separate app on the same hosting plan.** The academy is its own web app on Hostinger, with its own code, deployment and database, so a problem on one cannot affect the other, and the academy is easy to keep unlisted. Both sites share one inexpensive Hostinger Business plan.
-- **Hostinger only runs the web pages.** Everything heavy runs elsewhere: the database, logins and files on Supabase, narration rendering and backups on GitHub Actions, and audio and video are streamed from Supabase Storage. That is why a shared hosting plan is enough.
+- **Hostinger only runs the web pages.** Everything heavy runs elsewhere: the database, logins, files and backups on Supabase, narration rendering on GitHub Actions, and audio and video are streamed from Supabase Storage. That is why a shared hosting plan is enough.
 - **Supabase as the single back end.** Login, database, file storage, scheduled jobs and server functions all come from one paid plan, which keeps subscriptions to a minimum.
 - **Narration is rendered offline, not live.** Kokoro runs when the DON *approves* a script, never while an employee is watching. Playback is then a plain audio file: fast, cheap and identical for every learner, which matters for surveys. GitHub Actions minutes are free within the plan's monthly allowance, so no always-on server is needed.
 - **Zoom stays in Zoom.** Employees join through their personal registrant link. The academy *reads* attendance from Zoom rather than embedding a video client, which avoids extra SDK licensing and keeps meetings reliable.
@@ -261,7 +255,7 @@ flowchart TB
     R2 --> P3
     P2 --> S1
     P3 --> S2
-    R2 -. "CI: tests, migrations,<br/>render and backup workflows" .-> S1
+    R2 -. "CI: tests, migrations,<br/>render workflow" .-> S1
 ```
 
 **Environments.**
@@ -290,7 +284,7 @@ flowchart TB
 | Auth | **Supabase Auth** (email + password, invite links, TOTP MFA) | Included in the Supabase plan; Row-Level Security integrates with it |
 | Database | **Supabase Postgres 15+** | Relational data, Row-Level Security, triggers for the audit trail, `pg_cron` |
 | Files | **Supabase Storage** (private buckets, signed URLs) | Audio, captions, video, PDFs, uploads |
-| Background jobs | Supabase Edge Functions + `pg_cron`; GitHub Actions for heavy jobs | Reminders, Zoom sync, rendering, backups |
+| Background jobs | Supabase Edge Functions + `pg_cron`; GitHub Actions for heavy jobs | Reminders, Zoom sync, narration rendering |
 | Narration | **Kokoro TTS** (Kokoro-82M) via the `kokoro` Python package | Free, local, no per-character fees |
 | Audio / video assembly | **FFmpeg** (LGPL build) | Joins narration segments, normalises loudness, encodes Opus/AAC, optional MP4 |
 | Slide import (optional) | **LibreOffice** headless (PPTX → PDF → PNG) | Converts existing PowerPoint material |
@@ -298,7 +292,6 @@ flowchart TB
 | QR codes | `qrcode` (npm) | Certificate verification link |
 | Email | **Resend** (free tier) or the client's Google Workspace / Microsoft 365 SMTP | Invites, reminders, password resets |
 | Video conferencing | **Zoom Workplace** + Zoom REST API + webhooks | The client's existing account |
-| Error monitoring | Sentry (free developer plan) | Production error alerts |
 | Testing | Vitest (unit), Playwright (end-to-end), pgTAP (database policies) | Catch regressions; prove that security policies work |
 
 ### 5.2 Licensing check (commercial use)
@@ -988,16 +981,16 @@ Every report shows the report date, the date range, who generated it and a page 
 
 ```mermaid
 flowchart LR
-    DB[("Supabase Postgres")] -- "daily automatic backup<br/>kept 7 days (Pro plan)" --> SBK[("Supabase backups")]
-    DB -- "nightly pg_dump<br/>(GitHub Actions, 02:00 ET)" --> ENC["Encrypt with age / GPG<br/>(key held by the client)"]
-    ST[("Supabase Storage files")] -- "nightly sync via rclone / S3 API<br/>(new and changed files)" --> ENC
-    ENC --> OFF[("Off-site bucket<br/>Backblaze B2 or Google Drive<br/>client-owned, versioned<br/>30 daily + 12 monthly copies")]
-    OFF -. "quarterly restore test<br/>into a staging project" .-> TEST["Restore drill report"]
+    DB[("Supabase Postgres<br/>(Pro plan)")] -- "automatic daily backup<br/>kept 7 days" --> SBK[("Supabase backups")]
+    SBK -- "restore from the dashboard<br/>(any of the last 7 days)" --> DB
+    GH[("GitHub repository")] -. "code, database schema<br/>and migrations" .-> DB
 ```
 
-- **Why the extra off-site copy?** Supabase's built-in backups cover the **database only, not the files in Storage**: certificates, uploads and audio ([Supabase backups docs](https://supabase.co/docs/guides/platform/backups)). They are also kept for only 7 days on Pro. The nightly job covers both, keeps months of history and stays under the client's control.
-- **Targets:** at most 24 hours of data lost, and service back within 8 hours (in practice usually about 1 hour).
-- **Runbook** in the repository: how to restore into a new Supabase project, update the Hostinger web app's environment variables and update DNS.
+- **What is backed up:** Supabase Pro takes an automatic daily backup of the database (employee records, assignments, exam results, signatures, certificate records, audit log) and keeps the last 7 days ([Supabase backups docs](https://supabase.co/docs/guides/platform/backups)). The code, the database structure and every migration are also kept in GitHub.
+- **Limitation:** these backups cover the **database, not the files in Storage** (certificate PDFs, uploaded external certificates, audio). Files are protected by Supabase's own storage durability. Narration audio and captions can be regenerated from the approved scripts, and certificate PDFs can be regenerated from the frozen certificate records in the database. Employee uploads cannot be regenerated, so deleting them is restricted to the DON and logged.
+- **During development** the project runs on Supabase's free plan, which has no automatic backups. Only test data is stored, and the upgrade to Pro happens before any real employee data is entered.
+- **Targets:** at most 24 hours of database changes lost; service back within a few hours.
+- **Runbook** in the repository: how to restore a backup from the Supabase dashboard, update the Hostinger web app's environment variables if the project changes, and update DNS.
 
 ---
 
@@ -1010,17 +1003,15 @@ Prices are in US dollars, current as of December 2026, and **paid by the client 
 | Service | Plan | Monthly | Yearly | Notes |
 |---|---|---:|---:|---|
 | **Hostinger** | Business Web Hosting (5 Node.js web apps; hosts **both** the public website and the academy) | ≈ $6 | ≈ $72 | Introductory price on a 12-month or longer term; **renews at about $17–19 per month**, so budget up to ≈ $216 a year after the first term (check the current price in hPanel) ([Hostinger Node.js apps](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)) |
-| **Supabase** | Pro, 1 project (smallest compute covered by the included credit) | $25 | $300 | 8 GB database, 100 GB files, 250 GB egress, daily backups kept 7 days ([Supabase pricing](https://supabase.com/docs/pricing)) |
+| **Supabase** | The client's existing project: **Free during development → Pro from go-live** (smallest compute covered by the included credit) | $0 → $25 | $300 | Pro: 8 GB database, 100 GB files, 250 GB egress, automatic daily backups kept 7 days, no idle pausing ([Supabase pricing](https://supabase.com/docs/pricing)) |
 | Supabase staging project | Free plan | $0 | $0 | Fake data only (free projects pause when idle; acceptable for staging) |
 | **Zoom Workplace** | Existing account | $0 extra | — | Each RN *host* needs a licensed seat (≈ $14.16–15.99 per month, if not already licensed) |
 | **Email** | Resend Free (3,000 per month, 100 per day) | $0 | $0 | Upgrade to Pro ($20 per month) only if more than 100 emails a day are needed ([Resend](https://resend.com/docs/knowledge-base/what-is-resend-pricing)). Supabase's built-in mailer is for testing only. |
 | Domain | Existing `openarmsandheart.org` | $0 | — | Subdomain is free |
 | Kokoro TTS, FFmpeg, LibreOffice | Open source | $0 | $0 | No per-minute voice fees |
-| GitHub | Free organisation | $0 | $0 | Render and backup workflows fit the free Actions allowance for private repositories (confirm current minutes) |
-| Off-site backups | Backblaze B2 (or the client's Google Drive) | ≈ $0.10 | ≈ $1 | A few GB at about $6 per TB per month (estimate) |
-| Error monitoring | Sentry Developer (free) | $0 | $0 | — |
-| Uptime monitoring | UptimeRobot free (5-minute checks) | $0 | $0 | Alerts if either site goes down |
-| **Total (typical)** | | **≈ $31** | **≈ $373** | Up to ≈ $45 a month (≈ $517 a year) once the Hostinger price renews |
+| GitHub | Free organisation | $0 | $0 | The narration render workflow fits the free Actions allowance for private repositories (confirm current minutes) |
+| **Total during development** | | **≈ $6** | — | Hostinger only; Supabase on the free plan |
+| **Total after go-live (typical)** | | **≈ $31** | **≈ $372** | Up to ≈ $45 a month (≈ $516 a year) once the Hostinger price renews |
 | *Possible extras* | Resend Pro; extra Zoom host seats; more Supabase compute; Hostinger Cloud upgrade | +$20 / +$14–16 per host / +$10–60 / higher hosting tier | | Only if needed |
 
 ### 17.2 One-time costs (third-party, outside development)
@@ -1037,7 +1028,7 @@ Prices are in US dollars, current as of December 2026, and **paid by the client 
 
 | Option | Year 1 | Years 2–5 (per year) | Five-year total (excluding development) | Fit with requirements |
 |---|---:|---:|---:|---|
-| **Open Arms Workforce Academy (this proposal)** | ≈ $373 hosting | ≈ $373–517 | **≈ $2,100–2,500** + development | Exactly as specified; Kokoro narration; client owns everything |
+| **Open Arms Workforce Academy (this proposal)** | ≈ $372 hosting | ≈ $372–516 | **≈ $2,100–2,500** + development | Exactly as specified; Kokoro narration; client owns everything |
 | CareAcademy Advanced (example SaaS) | ≈ $4,596 base (25 seats) + per-seat add-ons | ≈ $4,596+ | **≈ $23,000+** | Off-the-shelf library; no ownership; your own courses, voice and certificate rules limited ([CareAcademy](https://careacademy.com/pricing/)) |
 
 ---
@@ -1064,7 +1055,7 @@ Prices are in US dollars, current as of December 2026, and **paid by the client 
 | Node.js versions | 18, 20, 22, 24 ([Hostinger](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)) | 22 LTS |
 | SSL | Free | Both domains |
 
-**Not on Hostinger:** the database, logins and files (Supabase), narration rendering and backups (GitHub Actions), audio and video streaming (Supabase Storage), and scheduled reminders (Supabase `pg_cron`).
+**Not on Hostinger:** the database, logins, files and backups (Supabase), narration rendering (GitHub Actions), audio and video streaming (Supabase Storage), and scheduled reminders (Supabase `pg_cron`).
 
 ### 18.3 Setup on Hostinger
 
@@ -1085,7 +1076,6 @@ flowchart LR
 | 3 | Add the subdomain `academy.openarmsandheart.org` to the app and enable the free SSL certificate and forced HTTPS |
 | 4 | Repeat for `academy-staging` on branch `develop`, with a password prompt enabled by an environment variable |
 | 5 | Point Zoom's webhook URL at `https://academy.openarmsandheart.org/api/zoom/webhook` |
-| 6 | Add both sites to UptimeRobot and Sentry |
 
 ### 18.4 Shared-hosting risks and how they are handled
 
@@ -1193,7 +1183,7 @@ gantt
     Spanish integration and voice QA           :c4, after c1, 30d
 
     section Phase 7 — Launch
-    Security hardening, backups, monitoring    :p7a, after p6a, 5d
+    Security hardening, Supabase Pro upgrade   :p7a, after p6a, 5d
     QA, accessibility, UAT with DON            :p7b, after p7a, 8d
     Staff onboarding and go-live               :milestone, m2, after p7b, 0d
     Warranty and hypercare (60 days)           :p7c, after p7b, 43d
@@ -1207,7 +1197,7 @@ gantt
 | **M1 — Core platform** | Week 5 | Invite → login → MFA works; roles enforced (automated RLS tests pass); audit log records actions |
 | **M2 — Pilot** | Week 10 | 2 courses in EN and ES with Kokoro narration and captions; time tracking; exam with ≥ 80% pass and remediation; DON can approve versions |
 | **M3 — Zoom and certificates** | Week 14 | Live session created from the academy; attendance arrives automatically and is RN-verified; certificate issued only after all gates; PDF shows every required field; QR verification works |
-| **M4 — Launch** | Week 17 | All 12 courses published in EN and ES; compliance reports export correctly; backups run nightly and a restore drill succeeds; UAT checklist signed |
+| **M4 — Launch** | Week 17 | All 12 courses published in EN and ES; compliance reports export correctly; Supabase upgraded to Pro with daily backups on, and a test restore succeeds; UAT checklist signed |
 | **M5 — Warranty end** | Week 26 | 60 days of fixes for defects at no charge |
 
 ---
@@ -1221,10 +1211,9 @@ gantt
 | Domain and DNS (`openarmsandheart.org`) | Client | Delegated DNS editing during setup |
 | GitHub organisation and repositories (source code) | Client | Member (removable) |
 | Hostinger Business Web Hosting (both sites) | Client (billing owner) | Collaborator access |
-| Supabase organisation and project (database, files) | Client (billing owner) | Developer role during build; break-glass afterwards |
+| Supabase organisation and project (database, files, backups) — **already created by the client** | Client (billing owner) | Developer role during build; break-glass afterwards |
 | Zoom account and Server-to-Server app | Client | Credentials stored only in Hostinger and Supabase secrets |
 | Email sending account | Client | Member |
-| Off-site backup bucket and encryption key | Client | Write-only backup credential |
 | Training content (scripts, slides, audio, captions, exams) | Client | — |
 
 **The contract** should state that all intellectual property in the code and content is **assigned to Open Arms & Heart Services Inc. on final payment**. Open-source components keep their own licences.
@@ -1277,11 +1266,12 @@ gantt
 7. The URLs of the **DOEA dementia course** and the **approved additional two-hour dementia training** provider.
 8. Names, emails and RN licence numbers and expiry dates of the designated RN instructors.
 9. Zoom: account type and the admin who will create the Server-to-Server OAuth app (a guided 15-minute call); which RNs have licensed seats.
-10. Access to the DNS for `openarmsandheart.org`, the Hostinger account that will host both sites, and the email address that will own the new accounts (GitHub, Supabase, Resend, backup storage).
-11. Logo files and the exact navy shade, if a brand guide exists.
-12. Record-retention period for training records (default: keep indefinitely).
-13. Confirmation that **no patient health information** will be stored in the academy.
-14. Number of employees at launch, and a CSV of employees (name, email, job title, hire date, preferred language).
+10. Access to the DNS for `openarmsandheart.org`, the Hostinger account that will host both sites, and the email address that will own the new accounts (GitHub, Resend).
+11. **Supabase:** an invitation to the organisation that owns the *Open Arms Workforce Academy* project (Developer or Administrator role), its current plan, and the region it was created in (US East is best for Florida; if it is elsewhere, recreating it now, before any data is added, is easiest).
+12. Logo files and the exact navy shade, if a brand guide exists.
+13. Record-retention period for training records (default: keep indefinitely).
+14. Confirmation that **no patient health information** will be stored in the academy.
+15. Number of employees at launch, and a CSV of employees (name, email, job title, hire date, preferred language).
 
 ---
 
